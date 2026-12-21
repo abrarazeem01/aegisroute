@@ -1,0 +1,11 @@
+{
+  "model_version": "aegis-fusion-v1.0",
+  "algorithm": "GradientBoostingClassifier (LightGBM-compatible fusion interface)",
+  "dataset": "synthetic_ctdc_unodc_pakistan_priors (zero-download)",
+  "train_samples": 180,
+  "test_samples": 60,
+  "f1": 0.9836,
+  "roc_auc": 0.9833,
+  "precision": 0.9677,
+  "recall": 1.0
+}

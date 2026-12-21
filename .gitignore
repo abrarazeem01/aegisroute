@@ -1,0 +1,29 @@
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Local Runtime Data & Storage
+backend/data/*.db
+backend/data/models/*.pkl
+backend/storage/redacted/*.png
+
+# Environment & Secrets
+.env
+frontend/.env
+backend/.env
+*.local
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
