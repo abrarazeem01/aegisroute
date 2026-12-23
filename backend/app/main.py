@@ -8,7 +8,10 @@ Cross-Lingual Intelligence Against Human Trafficking & Deceptive Recruitment.
 """
 from __future__ import annotations
 
+import base64
 import csv
+import hashlib
+import hmac
 import io
 import json
 import uuid
@@ -23,6 +26,7 @@ from pydantic import BaseModel, Field
 from app.core.config import (
     CORRIDORS,
     CORS_ORIGINS,
+    JWT_SECRET,
     LANGUAGE_CONFIGS,
     MODEL_VERSION,
     PAKISTAN_HUBS,
@@ -134,8 +138,35 @@ def _safe_profile(row: Any) -> Dict[str, Any]:
     return d
 
 
+def _sign_session_token(user_id: str, email: str) -> str:
+    payload = json.dumps({"uid": user_id, "email": email, "jti": uuid.uuid4().hex[:12]}, separators=(",", ":")).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+    sig = hmac.new(JWT_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"aegis-v1.{b64}.{sig}"
+
+
+def _verify_session_token(token: str) -> Optional[Dict[str, str]]:
+    if not token or not token.startswith("aegis-v1."):
+        return None
+    parts = token.split(".", 2)
+    if len(parts) != 3:
+        return None
+    _, b64, sig = parts
+    expected = hmac.new(JWT_SECRET.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        padded = b64 + "=" * (-len(b64) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if isinstance(data, dict) and data.get("uid"):
+            return data
+    except Exception:
+        return None
+    return None
+
+
 def _resolve_actor(request: Optional[Request] = None, email_hint: Optional[str] = None) -> Optional[Dict[str, Any]]:
-    """Resolve authenticated user from Bearer token in user_sessions or optional email hint."""
+    """Resolve authenticated user from Bearer token (stateless HMAC or DB user_sessions) or optional email hint."""
     token = None
     if request is not None:
         auth = request.headers.get("authorization") or ""
@@ -144,15 +175,26 @@ def _resolve_actor(request: Optional[Request] = None, email_hint: Optional[str] 
     with get_conn() as conn:
         if token:
             sess = conn.execute(
-                "SELECT user_id FROM user_sessions WHERE token=? AND revoked=0",
+                "SELECT user_id, revoked FROM user_sessions WHERE token=?",
                 (token,),
             ).fetchone()
             if sess:
+                if sess["revoked"]:
+                    return None
                 conn.execute(
                     "UPDATE user_sessions SET last_active_at=? WHERE token=?",
                     (datetime.now(timezone.utc).isoformat(), token),
                 )
                 row = conn.execute("SELECT * FROM profiles WHERE id=?", (sess["user_id"],)).fetchone()
+                if row:
+                    return _safe_profile(row)
+            # Stateless HMAC verification for cross-instance serverless requests
+            verified = _verify_session_token(token)
+            if verified:
+                row = conn.execute(
+                    "SELECT * FROM profiles WHERE id=? OR lower(email)=lower(?)",
+                    (verified["uid"], verified.get("email", "")),
+                ).fetchone()
                 if row:
                     return _safe_profile(row)
         if email_hint:
@@ -214,7 +256,7 @@ def login(payload: LoginRequest, request: Request) -> Dict[str, Any]:
         user = conn.execute("SELECT * FROM profiles WHERE lower(email)=lower(?)", (payload.email.strip(),)).fetchone()
         if not user or user["password_hash"] != hash_password(payload.password):
             raise HTTPException(status_code=401, detail="Invalid email or password.")
-        token = f"aegis-session-{uuid.uuid4().hex}"
+        token = _sign_session_token(user["id"], user["email"])
         now = datetime.now(timezone.utc).isoformat()
         ua = (request.headers.get("user-agent") or "Web Client")[:120]
         device_label = "Desktop Browser" if "Windows" in ua or "Macintosh" in ua or "Linux" in ua else "Mobile / Client"
@@ -237,7 +279,7 @@ def register(payload: RegisterRequest, request: Request) -> Dict[str, Any]:
     uid = f"usr-{uuid.uuid4().hex[:10]}"
     now = datetime.now(timezone.utc).isoformat()
     safe_role = payload.role if payload.role in ("Investigator", "Lead Analyst") else "Investigator"
-    token = f"aegis-session-{uuid.uuid4().hex}"
+    token = _sign_session_token(uid, payload.email.strip().lower())
     ua = (request.headers.get("user-agent") or "Web Client")[:120]
     try:
         with get_conn() as conn:
