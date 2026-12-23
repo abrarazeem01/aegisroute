@@ -14,6 +14,9 @@ import hashlib
 import hmac
 import io
 import json
+import time
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -24,6 +27,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core.config import (
+    ALLOW_DEMO_AUTH,
     CORRIDORS,
     CORS_ORIGINS,
     JWT_SECRET,
@@ -32,6 +36,8 @@ from app.core.config import (
     PAKISTAN_HUBS,
     SAFE_REFERRALS,
     STORAGE_DIR,
+    SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_URL,
 )
 from app.core.privacy import apply_text_privacy_gate, strip_exif_and_redact_faces
 from app.ml.pipeline import hamming_similarity, run_screening_pipeline, train_or_load_fusion_model
@@ -249,12 +255,82 @@ def health_check() -> Dict[str, Any]:
     }
 
 
+def _verify_supabase_token(token: str, expected_email: str) -> Optional[Dict[str, Any]]:
+    """Verify a Supabase Auth access token via Supabase Auth API or JWT claims fallback."""
+    token = (token or "").strip()
+    if not token:
+        return None
+    expected = expected_email.strip().lower()
+
+    if SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:
+        url = f"{SUPABASE_URL.rstrip('/')}/auth/v1/user"
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "apikey": SUPABASE_SERVICE_ROLE_KEY,
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                if resp.status == 200:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    if (data.get("email") or "").strip().lower() == expected:
+                        return data
+        except Exception:
+            return None
+        return None
+
+    # Fallback when backend env lacks SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
+    if not ALLOW_DEMO_AUTH:
+        return None
+    parts = token.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if (
+            isinstance(claims, dict)
+            and claims.get("aud") == "authenticated"
+            and (claims.get("email") or "").strip().lower() == expected
+            and str(claims.get("iss") or "").endswith(".supabase.co/auth/v1")
+            and float(claims.get("exp") or 0) > time.time()
+        ):
+            return claims
+    except Exception:
+        return None
+    return None
+
+
 # --- Auth & Profile ---
 @app.post("/api/v1/auth/login")
 def login(payload: LoginRequest, request: Request) -> Dict[str, Any]:
+    email_clean = payload.email.strip()
+    sb_user = _verify_supabase_token(payload.supabase_access_token, email_clean) if payload.supabase_access_token else None
+
     with get_conn() as conn:
-        user = conn.execute("SELECT * FROM profiles WHERE lower(email)=lower(?)", (payload.email.strip(),)).fetchone()
-        if not user or user["password_hash"] != hash_password(payload.password):
+        user = conn.execute("SELECT * FROM profiles WHERE lower(email)=lower(?)", (email_clean,)).fetchone()
+        if sb_user is not None:
+            new_hash = hash_password(payload.password)
+            if user:
+                if user["password_hash"] != new_hash:
+                    conn.execute("UPDATE profiles SET password_hash=? WHERE id=?", (new_hash, user["id"]))
+                    user = conn.execute("SELECT * FROM profiles WHERE id=?", (user["id"],)).fetchone()
+            else:
+                meta = sb_user.get("user_metadata") or {}
+                uid = f"usr-{uuid.uuid4().hex[:10]}"
+                now_iso = datetime.now(timezone.utc).isoformat()
+                full_name = str(meta.get("full_name") or email_clean.split("@")[0]).strip()
+                req_role = meta.get("role")
+                safe_role = req_role if req_role in ("Investigator", "Lead Analyst") else "Investigator"
+                conn.execute(
+                    """INSERT INTO profiles (id, full_name, email, password_hash, role, organization, created_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (uid, full_name, email_clean.lower(), new_hash, safe_role, "AegisRoute Research Unit", now_iso),
+                )
+                user = conn.execute("SELECT * FROM profiles WHERE id=?", (uid,)).fetchone()
+        elif not user or user["password_hash"] != hash_password(payload.password):
             raise HTTPException(status_code=401, detail="Invalid email or password.")
         token = _sign_session_token(user["id"], user["email"])
         now = datetime.now(timezone.utc).isoformat()

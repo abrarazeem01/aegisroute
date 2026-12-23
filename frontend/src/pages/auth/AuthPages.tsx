@@ -208,6 +208,9 @@ export function AuthEntryPage({ defaultTab = 'login' }: { defaultTab?: 'login' |
               type="email"
               required
               autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               placeholder="name@organization.org"
               value={email}
               onChange={(e) => setEmail(e.target.value)}

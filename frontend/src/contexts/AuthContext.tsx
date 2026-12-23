@@ -43,21 +43,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async (email: string, password: string) => {
+    const cleanEmail = email.trim();
+    let supabaseAccessToken: string | undefined;
     if (isSupabaseConfigured && supabase) {
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
       if (error) throw error;
+      supabaseAccessToken = data.session?.access_token;
     }
-    const res = await api.login(email, password);
+    const res = await api.login(cleanEmail, password, supabaseAccessToken);
     localStorage.setItem('aegis_token', res.access_token);
     setUser(res.user);
     return { mfaRequired: res.mfa_required };
   };
 
   const register = async (payload: { full_name: string; email: string; password: string; role: string; organization: string }) => {
+    const cleanEmail = payload.email.trim();
     if (isSupabaseConfigured && supabase) {
       const redirectTo = (import.meta.env.VITE_AUTH_REDIRECT_URL as string | undefined) || `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signUp({
-        email: payload.email,
+        email: cleanEmail,
         password: payload.password,
         options: {
           emailRedirectTo: redirectTo,
@@ -66,7 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if (error) throw error;
     }
-    const res = await api.register(payload);
+    const res = await api.register({ ...payload, email: cleanEmail });
     localStorage.setItem('aegis_token', res.access_token);
     setUser(res.user);
   };
