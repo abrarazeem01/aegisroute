@@ -1,4 +1,4 @@
-"""Swappable configuration and Pakistan-first corridor priors for AegisRoute."""
+﻿"""Swappable configuration and Pakistan-first corridor priors for AegisRoute."""
 from __future__ import annotations
 
 import os
@@ -7,12 +7,19 @@ from typing import Dict, List
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.getenv("AEGIS_DATA_DIR", str(BASE_DIR / "data")))
-STORAGE_DIR = Path(os.getenv("AEGIS_STORAGE_DIR", str(BASE_DIR / "storage" / "redacted")))
+import os, tempfile
+_IS_SERVERLESS = bool(os.getenv('VERCEL') or os.getenv('AWS_LAMBDA_FUNCTION_NAME'))
+_BASE_TMP = Path(os.getenv('AEGIS_STORAGE_DIR') or (tempfile.gettempdir() + '/aegisroute_storage'))
+STORAGE_DIR = _BASE_TMP if _IS_SERVERLESS else Path(os.getenv("AEGIS_STORAGE_DIR") or (Path(__file__).resolve().parents[2] / "storage"))
 MODEL_DIR = DATA_DIR / "models"
 FIXTURE_DIR = DATA_DIR / "fixtures"
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    STORAGE_DIR = Path(tempfile.gettempdir()) / 'aegisroute_storage'
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_DIR.mkdir(parents=True, exist_ok=True)
 FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -75,7 +82,7 @@ PAKISTAN_HUBS: List[str] = [
 
 LANGUAGE_CONFIGS: Dict[str, str] = {
     "en": "English",
-    "ur": "Urdu (اردو)",
+    "ur": "Urdu (Ø§Ø±Ø¯Ùˆ)",
     "roman_ur": "Roman Urdu",
     "mixed": "Mixed Multilingual",
 }
@@ -99,3 +106,4 @@ SAFE_REFERRALS = [
 ]
 
 MODEL_VERSION = "aegis-fusion-v1.0"
+
