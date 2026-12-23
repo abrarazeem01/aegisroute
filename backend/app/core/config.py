@@ -2,26 +2,35 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 from typing import Dict, List
 
 BASE_DIR = Path(__file__).resolve().parents[2]
-DATA_DIR = Path(os.getenv("AEGIS_DATA_DIR", str(BASE_DIR / "data")))
-import os, tempfile
-_IS_SERVERLESS = bool(os.getenv('VERCEL') or os.getenv('AWS_LAMBDA_FUNCTION_NAME'))
-_BASE_TMP = Path(os.getenv('AEGIS_STORAGE_DIR') or (tempfile.gettempdir() + '/aegisroute_storage'))
-STORAGE_DIR = _BASE_TMP if _IS_SERVERLESS else Path(os.getenv("AEGIS_STORAGE_DIR") or (Path(__file__).resolve().parents[2] / "storage"))
-MODEL_DIR = DATA_DIR / "models"
-FIXTURE_DIR = DATA_DIR / "fixtures"
+_IS_SERVERLESS = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
+_TMP_ROOT = Path(tempfile.gettempdir()) / "aegisroute"
 
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-try:
-    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-except OSError:
-    STORAGE_DIR = Path(tempfile.gettempdir()) / 'aegisroute_storage'
-    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-MODEL_DIR.mkdir(parents=True, exist_ok=True)
-FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
+if _IS_SERVERLESS:
+    DATA_DIR = _TMP_ROOT / "data"
+    STORAGE_DIR = _TMP_ROOT / "storage" / "redacted"
+else:
+    DATA_DIR = Path(os.getenv("AEGIS_DATA_DIR", str(BASE_DIR / "data")))
+    STORAGE_DIR = Path(os.getenv("AEGIS_STORAGE_DIR", str(BASE_DIR / "storage" / "redacted")))
+
+
+def _ensure_writable_dir(target: Path, fallback: Path) -> Path:
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+    except OSError:
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+DATA_DIR = _ensure_writable_dir(DATA_DIR, _TMP_ROOT / "data")
+STORAGE_DIR = _ensure_writable_dir(STORAGE_DIR, _TMP_ROOT / "storage" / "redacted")
+MODEL_DIR = _ensure_writable_dir(DATA_DIR / "models", _TMP_ROOT / "data" / "models")
+FIXTURE_DIR = _ensure_writable_dir(DATA_DIR / "fixtures", _TMP_ROOT / "data" / "fixtures")
 
 AEGIS_ENV = os.getenv("AEGIS_ENV", "development")
 ALLOW_DEMO_AUTH = os.getenv("AEGIS_ALLOW_DEMO_AUTH", "true").lower() == "true"
@@ -31,7 +40,7 @@ CORS_ORIGINS: List[str] = [
     o.strip()
     for o in os.getenv(
         "AEGIS_CORS_ORIGINS",
-        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,https://dl-project-d47pcy415-alazeem.vercel.app,https://dl-project-git-main-alazeem.vercel.app",
     ).split(",")
     if o.strip()
 ]

@@ -176,6 +176,16 @@ def _require_admin(request: Request) -> Dict[str, Any]:
     return actor
 
 
+@app.get("/")
+def root() -> Dict[str, str]:
+    return {
+        "service": "aegisroute-api",
+        "status": "operational",
+        "docs": "/docs",
+        "health": "/api/v1/health",
+    }
+
+
 # --- Health & Config ---
 @app.get("/api/v1/health")
 def health_check() -> Dict[str, Any]:
