@@ -69,6 +69,7 @@ def on_startup() -> None:
 class LoginRequest(BaseModel):
     email: str
     password: str
+    supabase_access_token: Optional[str] = None
 
 
 class RegisterRequest(BaseModel):
