@@ -11,7 +11,8 @@ import type {
   UserSessionItem,
 } from '../types';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1';
+const RAW_API_BASE = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1').replace(/\/+$/, '');
+const API_BASE = RAW_API_BASE.endsWith('/api/v1') ? RAW_API_BASE : `${RAW_API_BASE}/api/v1`;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem('aegis_token');
