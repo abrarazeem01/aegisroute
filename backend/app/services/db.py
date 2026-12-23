@@ -19,12 +19,21 @@ from app.services.graph_service import graph_service
 from data_loader.generator import generate_all_fixtures
 
 DB_PATH = DATA_DIR / "aegisroute.db"
+_DB_INITIALIZED = False
 
 
-def get_conn() -> sqlite3.Connection:
+def _raw_conn() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def get_conn() -> sqlite3.Connection:
+    global _DB_INITIALIZED
+    if not _DB_INITIALIZED or not DB_PATH.exists():
+        init_and_seed_db()
+    return _raw_conn()
 
 
 def hash_password(pw: str) -> str:
@@ -32,7 +41,8 @@ def hash_password(pw: str) -> str:
 
 
 def init_and_seed_db() -> None:
-    with get_conn() as conn:
+    global _DB_INITIALIZED
+    with _raw_conn() as conn:
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS profiles (
@@ -203,6 +213,7 @@ def init_and_seed_db() -> None:
         conn.execute("DELETE FROM investigations WHERE case_code IN ('INV-2026-014', 'INV-2026-019', 'INV-2026-022')")
         conn.execute("DELETE FROM notifications WHERE user_id = 'usr-lead-01'")
         conn.execute("DELETE FROM audit_logs WHERE action = 'SEED_SYNTHETIC_FIXTURES'")
+    _DB_INITIALIZED = True
 
 
 def log_audit(actor_email: str, actor_role: str, action: str, resource_type: str, resource_id: str = "", metadata: Optional[Dict[str, Any]] = None) -> None:
