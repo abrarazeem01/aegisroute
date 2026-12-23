@@ -33,7 +33,7 @@ INDICATOR_RULES: List[Dict[str, object]] = [
         "severity": "high",
         "keywords": [
             "deposit", "advance", "easypaisa", "jazzcash", "token", "half payment",
-            "peshgi", "pehle", "jama karwaen", "fee", "پیشگی", "ایڈوانس", "فیس",
+            "peshgi", "pehle", "jama karwaen", "processing fee", "registration fee", "پیشگی", "ایڈوانس", "فیس",
         ],
     },
     {
@@ -184,7 +184,7 @@ def score_text_indicators(text: str) -> Tuple[float, List[Dict[str, object]], Di
     if triggered:
         nlp_score = round(min(1.0, max(rule_score, 0.55 * rule_score + 0.45 * ml_nlp_prob)), 3)
     else:
-        nlp_score = round(min(0.68, ml_nlp_prob * 0.72), 3)
+        nlp_score = round(min(0.24, ml_nlp_prob * 0.35), 3)
     return nlp_score, triggered, flags
 
 
@@ -313,8 +313,8 @@ def analyze_room_condition(image_bytes: bytes | None) -> Dict[str, object]:
         arr = np.asarray(gray, dtype=np.float32)
 
     brightness = float(np.mean(arr)) / 255.0
-    gx = np.abs(np.diff(arr, axis=1)).mean() / 255.0
-    gy = np.abs(np.diff(arr, axis=0)).mean() / 255.0
+    gx = float(np.abs(np.diff(arr, axis=1)).mean()) / 255.0
+    gy = float(np.abs(np.diff(arr, axis=0)).mean()) / 255.0
     edge_density = round(min(1.0, (gx + gy) * 4.5), 3)
     clutter_var = round(min(1.0, float(np.std(arr)) / 95.0), 3)
 
