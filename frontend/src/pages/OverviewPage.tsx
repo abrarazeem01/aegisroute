@@ -1,202 +1,316 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Tooltip,
   BarChart,
   Bar,
   XAxis,
   YAxis,
-  CartesianGrid,
+  Tooltip,
+  Cell,
+  PieChart,
+  Pie,
 } from 'recharts';
-import { ShieldAlert, FileSearch, Briefcase, Layers, Building2, ArrowUpRight, Sparkles } from 'lucide-react';
-import { useAuth } from '../contexts/AuthContext';
+import {
+  Activity,
+  AlertOctagon,
+  ArrowUpRight,
+  Building2,
+  FolderSearch,
+  Layers,
+  Network,
+  ShieldCheck,
+} from 'lucide-react';
 import { api } from '../services/api';
 import type { AuditLogItem, IntelligenceRecord } from '../types';
-import { LoadingPanel, PageHeader, RiskBadge } from '../components/shared/Primitives';
-
-const RISK_COLORS: Record<string, string> = {
-  High: '#fb7185',
-  Elevated: '#f59e0b',
-  Moderate: '#38bdf8',
-  Low: '#34d399',
-};
+import { PageHeader, RiskBadge, ServiceOfflineState, StatCard } from '../components/shared/Primitives';
+import { GlobalIntelligenceScene } from '../components/three/AegisScenes';
+import { VideoChoreographySlot } from '../components/media/VideoChoreography';
+import { useTheme } from '../contexts/ThemeContext';
 
 export function OverviewPage() {
-  const { user } = useAuth();
-  const navigate = useNavigate();
+  const { themeMeta } = useTheme();
   const [data, setData] = useState<{
     totals: Record<string, number>;
     risk_distribution: { name: string; value: number }[];
     corridor_distribution: { corridor: string; count: number }[];
+    language_distribution: { language: string; code: string; count: number }[];
     hub_distribution: { hub: string; count: number }[];
     recent_records: IntelligenceRecord[];
     recent_activity: AuditLogItem[];
     intelligence_status: string;
   } | null>(null);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api.overview().then(setData).catch((e) => setError(e.message));
+    api
+      .overview()
+      .then(setData)
+      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load overview'))
+      .finally(() => setLoading(false));
   }, []);
 
-  if (error) {
+  if (loading) {
     return (
-      <div className="glass-panel rounded-2xl p-6 text-sm" style={{ color: 'var(--risk-high)' }}>
-        Backend API unavailable: {error}. Ensure FastAPI server is running on port 8000.
+      <div className="space-y-6 animate-pulse">
+        <div className="h-20 rounded-2xl glass-panel" />
+        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-32 rounded-2xl glass-panel" />
+          ))}
+        </div>
       </div>
     );
   }
-  if (!data) return <LoadingPanel label="Fetching live intelligence overview..." />;
 
-  const kpis = [
-    { label: 'Processed Submissions', value: data.totals.submissions, icon: FileSearch, accent: 'var(--accent)' },
-    { label: 'High-Risk Assessments', value: data.totals.high_risk, icon: ShieldAlert, accent: 'var(--risk-high)' },
-    { label: 'Active Investigations', value: data.totals.active_investigations, icon: Briefcase, accent: 'var(--risk-elevated)' },
-    { label: 'Image Reuse Clusters', value: data.totals.image_reuse_clusters, icon: Layers, accent: 'var(--accent-strong)' },
-    { label: 'Housing Anomalies', value: data.totals.accommodation_anomalies, icon: Building2, accent: 'var(--risk-moderate)' },
-  ];
+  if (error || !data) return <ServiceOfflineState error={error} />;
+
+  const riskColors: Record<string, string> = {
+    High: '#fb7185',
+    Elevated: '#f59e0b',
+    Moderate: themeMeta.swatch,
+    Low: '#34d399',
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <PageHeader
-        eyebrow={`Welcome back, ${user?.full_name || 'Analyst'} • ${data.intelligence_status.replace(/_/g, ' ')}`}
-        title="Intelligence Overview"
-        description="Real-time passive OSINT metrics queried directly from the AegisRoute database across Pakistan-first corridors."
+        eyebrow="COMMAND OVERVIEW"
+        title="Cross-Lingual Threat Telemetry"
+        subtitle="Real-time passive OSINT monitoring across Pakistan-priority migration corridors, recycled accommodation clusters, and actor-attributed case logs."
         actions={
-          <>
-            <button onClick={() => navigate('/experience')} className="aegis-btn-ghost rounded-xl px-3.5 py-2 text-xs inline-flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" /> 3D Experience
-            </button>
-            <button onClick={() => navigate('/precheck')} className="aegis-btn-primary rounded-xl px-4 py-2 text-xs">
-              Run Pre-Check Screening
-            </button>
-          </>
+          <Link to="/precheck" className="aegis-btn-primary px-4 py-2.5 rounded-xl text-xs inline-flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4" /> New Pre-Check Screening
+          </Link>
         }
       />
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
-        {kpis.map((k) => {
-          const Icon = k.icon;
-          return (
-            <div key={k.label} className="glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>{k.label}</span>
-                <Icon className="w-4 h-4" style={{ color: k.accent }} />
-              </div>
-              <div className="font-display text-3xl font-semibold tabular-nums" style={{ color: 'var(--text-primary)' }}>
-                {k.value}
-              </div>
-            </div>
-          );
-        })}
+      {/* Live DB KPIs */}
+      <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <StatCard
+          label="Screened Artifacts"
+          value={data.totals.submissions ?? 0}
+          hint={`${data.totals.high_risk ?? 0} High · ${data.totals.elevated_risk ?? 0} Elevated`}
+          icon={Activity}
+        />
+        <StatCard
+          label="Active Investigations"
+          value={data.totals.active_investigations ?? 0}
+          hint="Private to your account"
+          icon={FolderSearch}
+        />
+        <StatCard
+          label="Image Reuse Clusters"
+          value={data.totals.image_reuse_clusters ?? 0}
+          hint={`${data.totals.accommodation_anomalies ?? 0} accommodation anomalies`}
+          icon={Layers}
+        />
+        <StatCard
+          label="Masked Graph Entities"
+          value={data.totals.graph_entities ?? 0}
+          hint="Neo4j-compatible hashed nodes"
+          icon={Network}
+        />
       </div>
 
-      {/* Charts */}
+      {/* 3D Global Corridor + Video Choreography */}
       <div className="grid lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 glass-panel rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold">Risk Distribution</h2>
-            <span className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>Live DB</span>
-          </div>
-          <div className="h-60">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={data.risk_distribution} dataKey="value" nameKey="name" innerRadius={58} outerRadius={86} paddingAngle={3}>
-                  {data.risk_distribution.map((entry) => (
-                    <Cell key={entry.name} fill={RISK_COLORS[entry.name] || '#38bdf8'} stroke="transparent" />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={{ background: '#0b101b', border: '1px solid rgba(148,179,214,0.2)', borderRadius: 12, fontSize: 12 }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="grid grid-cols-4 gap-2 pt-2">
-            {data.risk_distribution.map((r) => (
-              <div key={r.name} className="text-center">
-                <div className="text-[10px]" style={{ color: 'var(--text-muted)' }}>{r.name}</div>
-                <div className="text-sm font-mono font-semibold" style={{ color: RISK_COLORS[r.name] }}>{r.value}</div>
+        <div className="lg:col-span-7 glass-panel rounded-3xl p-5 flex flex-col justify-between min-h-[360px]">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: 'var(--accent)' }}>
+                3D CORRIDOR TOPOLOGY
               </div>
-            ))}
+              <div className="font-display text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Pakistan-Priority Origin & Transit Arcs
+              </div>
+            </div>
+            <Link to="/entities" className="text-xs font-mono inline-flex items-center gap-1" style={{ color: 'var(--accent)' }}>
+              3D Network <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <div className="h-[290px] w-full rounded-2xl overflow-hidden" style={{ background: 'var(--bg-elevated)' }}>
+            <GlobalIntelligenceScene />
           </div>
         </div>
 
-        <div className="lg:col-span-7 glass-panel rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold">Corridor & Hub Volume</h2>
-            <span className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>Pakistan Hubs</span>
+        <div className="lg:col-span-5 grid grid-rows-2 gap-5">
+          <VideoChoreographySlot slot="global-intel" className="relative overflow-hidden rounded-3xl min-h-[170px] glass-panel" />
+          <VideoChoreographySlot slot="human-protection" className="relative overflow-hidden rounded-3xl min-h-[170px] glass-panel" />
+        </div>
+      </div>
+
+      {/* Charts */}
+      <div className="grid lg:grid-cols-2 gap-5">
+        <div className="glass-panel rounded-3xl p-6">
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: 'var(--accent)' }}>
+            CORRIDOR DISTRIBUTION
           </div>
-          <div className="h-64">
+          <div className="font-display text-lg font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>
+            Screened Artifacts by Corridor
+          </div>
+          <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data.hub_distribution}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
-                <XAxis dataKey="hub" tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fill: '#94a3b8', fontSize: 11 }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ background: '#0b101b', border: '1px solid rgba(148,179,214,0.2)', borderRadius: 12, fontSize: 12 }} />
-                <Bar dataKey="count" fill="var(--accent)" radius={[8, 8, 0, 0]} />
+              <BarChart data={data.corridor_distribution}>
+                <XAxis dataKey="corridor" stroke="var(--text-muted)" fontSize={11} />
+                <YAxis stroke="var(--text-muted)" fontSize={11} allowDecimals={false} />
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 12,
+                    fontSize: 12,
+                  }}
+                />
+                <Bar dataKey="count" radius={[8, 8, 0, 0]} fill={themeMeta.swatch} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
-      </div>
 
-      {/* Recent Redacted Records + Audit Stream */}
-      <div className="grid lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 glass-panel rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold">Recent Redacted Intelligence Artifacts</h2>
-            <button onClick={() => navigate('/intelligence')} className="text-xs inline-flex items-center gap-1" style={{ color: 'var(--accent)' }}>
-              View all <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+        <div className="glass-panel rounded-3xl p-6">
+          <div className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: 'var(--accent)' }}>
+            RISK FUSION BREAKDOWN
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-                  <th className="py-2 pr-3 font-medium">Code</th>
-                  <th className="py-2 pr-3 font-medium">Corridor</th>
-                  <th className="py-2 pr-3 font-medium">Hub</th>
-                  <th className="py-2 pr-3 font-medium">Lang</th>
-                  <th className="py-2 pr-3 font-medium">Risk</th>
-                  <th className="py-2 font-medium">Redacted Summary</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.recent_records.map((rec) => (
-                  <tr key={rec.id} className="border-b last:border-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <td className="py-2.5 pr-3 font-mono whitespace-nowrap" style={{ color: 'var(--accent)' }}>{rec.record_code}</td>
-                    <td className="py-2.5 pr-3 whitespace-nowrap">{rec.corridor}</td>
-                    <td className="py-2.5 pr-3 whitespace-nowrap">{rec.city_hub}</td>
-                    <td className="py-2.5 pr-3 uppercase font-mono opacity-80">{rec.language}</td>
-                    <td className="py-2.5 pr-3"><RiskBadge category={rec.risk_category} score={rec.risk_score} /></td>
-                    <td className="py-2.5 truncate max-w-[260px]" style={{ color: 'var(--text-secondary)' }}>{rec.redacted_text}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="font-display text-lg font-semibold mb-4" style={{ color: 'var(--text-primary)' }}>
+            Risk Tier Distribution
+          </div>
+          <div className="h-60 flex items-center">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={data.risk_distribution}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={52}
+                  outerRadius={84}
+                  paddingAngle={4}
+                >
+                  {data.risk_distribution.map((entry) => (
+                    <Cell key={entry.name} fill={riskColors[entry.name] || themeMeta.swatch} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-strong)',
+                    borderRadius: 12,
+                    fontSize: 12,
+                  }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
           </div>
         </div>
+      </div>
 
-        <div className="lg:col-span-4 glass-panel rounded-2xl p-5">
-          <h2 className="font-display text-base font-semibold mb-4">Audit Activity Stream</h2>
-          <div className="space-y-3">
-            {data.recent_activity.map((ev) => (
-              <div key={ev.id} className="pb-3 border-b last:border-0 last:pb-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="text-xs font-mono" style={{ color: 'var(--accent-strong)' }}>{ev.action}</div>
-                <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                  {ev.resource_type} {ev.resource_id ? `• ${ev.resource_id}` : ''}
+      {/* Shared Workspace Records + Actor-Attributed Audit */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 glass-panel rounded-3xl p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: 'var(--accent)' }}>
+                YOUR INTELLIGENCE STREAM
+              </div>
+              <div className="font-display text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Your Redacted Records
+              </div>
+            </div>
+            <Link to="/intelligence" className="text-xs font-mono" style={{ color: 'var(--accent)' }}>
+              View all
+            </Link>
+          </div>
+
+          {data.recent_records.length === 0 ? (
+            <div className="p-6 rounded-2xl text-xs text-center" style={{ background: 'var(--bg-input)', color: 'var(--text-muted)' }}>
+              No records fetched or screened yet. Submit an item in Pre-Check to see your results here.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+            {data.recent_records.map((rec) => (
+              <div
+                key={rec.id}
+                className="p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-semibold" style={{ color: 'var(--accent)' }}>
+                      {rec.record_code}
+                    </span>
+                    <span className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                      {rec.corridor} · {rec.city_hub}
+                    </span>
+                    {rec.submitted_by_name && (
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full glass-panel" style={{ color: 'var(--text-secondary)' }}>
+                        Actor: {rec.submitted_by_name}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs line-clamp-1" style={{ color: 'var(--text-secondary)' }}>
+                    {rec.redacted_text}
+                  </p>
                 </div>
-                <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  {ev.actor_role} • {new Date(ev.created_at).toLocaleString()}
+                <RiskBadge category={rec.risk_category} score={rec.risk_score} />
+              </div>
+            ))}
+          </div>
+          )}
+        </div>
+
+        <div className="lg:col-span-5 glass-panel rounded-3xl p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: 'var(--accent)' }}>
+                ACTOR-STAMPED AUDIT
+              </div>
+              <div className="font-display text-lg font-semibold" style={{ color: 'var(--text-primary)' }}>
+                Recent Workspace Activity
+              </div>
+            </div>
+            <Link to="/history" className="text-xs font-mono" style={{ color: 'var(--accent)' }}>
+              Full log
+            </Link>
+          </div>
+          <div className="space-y-2.5">
+            {data.recent_activity.map((act) => (
+              <div
+                key={act.id}
+                className="p-3 rounded-xl text-xs space-y-1"
+                style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {act.action}
+                  </span>
+                  <span className="text-[10px] font-mono" style={{ color: 'var(--accent)' }}>
+                    {act.actor_role}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  <span className="truncate">{act.actor_email}</span>
+                  <span className="font-mono">{act.resource_id || act.resource_type}</span>
                 </div>
               </div>
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Quick Corridor & Safety Notice */}
+      <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex items-center gap-2">
+          <AlertOctagon className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+          <span>
+            Automated screening indicators are investigative triage aids only — never proof of criminal conduct or a legal verdict.
+          </span>
+        </div>
+        <Link to="/accommodation" className="inline-flex items-center gap-1 font-mono" style={{ color: 'var(--accent)' }}>
+          <Building2 className="w-3.5 h-3.5" /> Accommodation Intel
+        </Link>
       </div>
     </div>
   );

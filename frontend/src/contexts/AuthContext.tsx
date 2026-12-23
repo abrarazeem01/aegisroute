@@ -21,28 +21,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refreshUser = async () => {
+    const token = localStorage.getItem('aegis_token');
+    if (!token) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
     try {
-      const savedEmail = localStorage.getItem('aegis_email') || 'analyst@aegisroute.org';
-      const profile = await api.me(savedEmail);
+      const profile = await api.me();
       setUser(profile);
     } catch {
-      // Fallback profile only if backend is unreachable so UI stays navigable
-      setUser({
-        id: 'usr-lead-01',
-        full_name: 'Hamza Siddiqui',
-        email: 'analyst@aegisroute.org',
-        role: 'Lead Analyst',
-        organization: 'AegisRoute Intelligence Lab',
-        designation: 'Lead Corridor Intelligence Analyst',
-        department: 'Anti-Trafficking & OSINT',
-        country: 'Pakistan',
-        preferred_language: 'en',
-        time_zone: 'Asia/Karachi',
-        theme_preference: 'obsidian',
-        mfa_enabled: false,
-        notification_preferences: { high_risk_alerts: true, cluster_updates: true, weekly_digest: false },
-        created_at: new Date().toISOString(),
-      });
+      localStorage.removeItem('aegis_token');
+      setUser(null);
     } finally {
       setLoading(false);
     }
@@ -59,23 +49,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     const res = await api.login(email, password);
     localStorage.setItem('aegis_token', res.access_token);
-    localStorage.setItem('aegis_email', res.user.email);
     setUser(res.user);
     return { mfaRequired: res.mfa_required };
   };
 
   const register = async (payload: { full_name: string; email: string; password: string; role: string; organization: string }) => {
     if (isSupabaseConfigured && supabase) {
+      const redirectTo = (import.meta.env.VITE_AUTH_REDIRECT_URL as string | undefined) || `${window.location.origin}/auth/callback`;
       const { error } = await supabase.auth.signUp({
         email: payload.email,
         password: payload.password,
-        options: { data: { full_name: payload.full_name, role: payload.role } },
+        options: {
+          emailRedirectTo: redirectTo,
+          data: { full_name: payload.full_name, role: payload.role },
+        },
       });
       if (error) throw error;
     }
     const res = await api.register(payload);
     localStorage.setItem('aegis_token', res.access_token);
-    localStorage.setItem('aegis_email', res.user.email);
     setUser(res.user);
   };
 
@@ -83,8 +75,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut().catch(() => {});
     }
+    await api.logout().catch(() => {});
     localStorage.removeItem('aegis_token');
-    localStorage.removeItem('aegis_email');
     setUser(null);
   };
 

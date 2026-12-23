@@ -1,0 +1,39 @@
+{
+  "generated_at": "2026-12-23T18:55:53.444417+00:00",
+  "seed": 42,
+  "raw_files_detected": [],
+  "datasets": {
+    "coercion_nlp.csv": {
+      "exists": true,
+      "rows": 17,
+      "sha256": "2a294508ad3371d96e51b0fa58d0e4ec4b6cdb2f0daa96a60409de8ff31260b3"
+    },
+    "accommodation_listings.csv": {
+      "exists": true,
+      "rows": 24,
+      "sha256": "f18263f0de225b540b6da2bbc798148fe5066a507d29f6c3d9c5787f52e56b44"
+    },
+    "ctdc_unodc_priors.csv": {
+      "exists": true,
+      "rows": 240,
+      "sha256": "08d0358666f07babd05f8c01edbc55bc5f181dfa74f2be77c0b17527b94262d2"
+    }
+  },
+  "splits": {
+    "ratio": "70/15/15",
+    "train": 11,
+    "val": 2,
+    "test": 4
+  },
+  "processed_images_count": 7,
+  "processed_images": [
+    "flyer_clean_1.png",
+    "flyer_tampered_1.png",
+    "hostel_card_a.png",
+    "hostel_card_dup.png",
+    "payment_slip_1.png",
+    "payment_slip_tampered.png",
+    "portrait_test_face.png"
+  ],
+  "hf_streaming_enabled": false
+}

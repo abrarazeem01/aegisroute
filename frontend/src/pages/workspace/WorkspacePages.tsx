@@ -1,35 +1,121 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, Download, Bell, ShieldCheck, CheckCircle2, Lock, BookOpen } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bell, Check, Download, FileJson, FileSpreadsheet, FileText, History, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { THEMES, useTheme } from '../../contexts/ThemeContext';
-import type { AuditLogItem, IntelligenceRecord, NotificationItem } from '../../types';
-import { PageHeader, RiskBadge } from '../../components/shared/Primitives';
+import type { AuditLogItem, IntelligenceRecord, NotificationItem, ThemeId, UserProfile } from '../../types';
+import { EmptyState, PageHeader, RiskBadge, ServiceOfflineState } from '../../components/shared/Primitives';
+import { ThemeSwitcher } from '../../components/shared/ThemeSwitcher';
+
+export function ReportsPage() {
+  const { user } = useAuth();
+  const [busyFmt, setBusyFmt] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+
+  const downloadReport = async (format: 'pdf' | 'csv' | 'json') => {
+    setErr('');
+    setBusyFmt(format);
+    try {
+      const token = localStorage.getItem('aegis_token');
+      const res = await fetch(api.exportUrl(format), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `aegisroute-redacted-report.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Export failed');
+    } finally {
+      setBusyFmt(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="ATTRIBUTED EXPORTS"
+        title="Intelligence Reports"
+        subtitle="Generate redacted PDF, CSV, and JSON intelligence briefings stamped with model version, timestamp, SHA-256 refs, and your actor identity."
+      />
+
+      {err && <ServiceOfflineState error={err} />}
+
+      <div className="grid md:grid-cols-3 gap-5">
+        {[
+          { fmt: 'pdf' as const, title: 'Executive Brief (PDF)', desc: 'Formatted dark-brief PDF with model version, timestamp, redaction notice & record table.', icon: FileText },
+          { fmt: 'csv' as const, title: 'Structured Dataset (CSV)', desc: 'Tabular export of redacted records, risk fusion scores, SHA-256 hashes & actor attribution.', icon: FileSpreadsheet },
+          { fmt: 'json' as const, title: 'Full Telemetry (JSON)', desc: 'Machine-readable bundle including triggered indicators, safe referrals & metadata.', icon: FileJson },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <div key={card.fmt} className="glass-panel rounded-3xl p-6 flex flex-col justify-between gap-5">
+              <div className="space-y-2">
+                <Icon className="w-6 h-6" style={{ color: 'var(--accent)' }} />
+                <div className="font-display text-lg font-semibold">{card.title}</div>
+                <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{card.desc}</p>
+              </div>
+              <button
+                type="button"
+                disabled={busyFmt !== null}
+                onClick={() => downloadReport(card.fmt)}
+                className="w-full aegis-btn-primary rounded-xl py-2.5 text-xs flex items-center justify-center gap-2"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {busyFmt === card.fmt ? 'Generating...' : `Export ${card.fmt.toUpperCase()}`}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {user && (
+        <div className="glass-panel rounded-2xl p-4 text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
+          Export Actor Attribution: {user.full_name} ({user.email}) · Role: {user.role}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function SavedRecordsPage({ title = 'Saved Records' }: { title?: string }) {
+  const { user } = useAuth();
   const [items, setItems] = useState<IntelligenceRecord[]>([]);
+  const [err, setErr] = useState('');
+
   useEffect(() => {
-    api.savedRecords().then((r) => setItems(r.items));
-  }, []);
+    if (!user) return;
+    api
+      .savedRecords(user.id)
+      .then((r) => setItems(r.items))
+      .catch((e) => setErr(e instanceof Error ? e.message : 'Failed to load saved records'));
+  }, [user]);
+
+  if (err) return <ServiceOfflineState error={err} />;
+
   return (
-    <div className="space-y-5">
-      <PageHeader eyebrow="Personal Workspace" title={title} description="Bookmarked intelligence findings and private analyst watchlist notes." />
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="PERSONAL WATCHLIST"
+        title={title}
+        subtitle="Bookmarked intelligence records pinned to your investigator profile."
+      />
       {items.length === 0 ? (
-        <div className="glass-panel rounded-2xl p-10 text-center space-y-2">
-          <Bookmark className="w-8 h-8 mx-auto opacity-45" style={{ color: 'var(--accent)' }} />
-          <div className="font-display text-base">No saved records yet</div>
-          <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>Open the Intelligence Center and click the bookmark icon on any record to save it here.</p>
-        </div>
+        <EmptyState title="No Saved Records" description="Bookmark records from the Intelligence Center to track them here." />
       ) : (
         <div className="grid md:grid-cols-2 gap-4">
-          {items.map((r) => (
-            <div key={r.id} className="glass-panel rounded-2xl p-4 space-y-2">
+          {items.map((rec) => (
+            <div key={rec.id} className="glass-panel rounded-2xl p-5 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs" style={{ color: 'var(--accent)' }}>{r.record_code}</span>
-                <RiskBadge category={r.risk_category} score={r.risk_score} />
+                <span className="font-mono text-xs font-semibold" style={{ color: 'var(--accent)' }}>{rec.record_code}</span>
+                <RiskBadge category={rec.risk_category} score={rec.risk_score} />
               </div>
-              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{r.redacted_text}</p>
-              <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>Collection: {r.collection_name || 'Priority Watchlist'}</div>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>{rec.redacted_text}</p>
             </div>
           ))}
         </div>
@@ -38,185 +124,230 @@ export function SavedRecordsPage({ title = 'Saved Records' }: { title?: string }
   );
 }
 
-export function ReportsPage() {
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        eyebrow="Privacy-Safe Intelligence Exports"
-        title="Reports"
-        description="Export redacted aggregate intelligence in CSV, JSON, or printable PDF format. Protected raw PII is never exported."
-      />
-      <div className="grid md:grid-cols-3 gap-5">
-        {[
-          { fmt: 'CSV Dataset', desc: 'Spreadsheet-compatible redacted records, risk scores, corridor metadata, and SHA-256 hashes.', href: api.exportUrl('csv') },
-          { fmt: 'JSON Intelligence Pack', desc: 'Full structured output including triggered indicators, model version, and confidence metadata.', href: api.exportUrl('json') },
-          { fmt: 'Printable PDF Summary', desc: 'Use browser print-to-PDF to archive the formatted briefing with investigator attribution.', action: () => window.print() },
-        ].map((card) => (
-          <div key={card.fmt} className="glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4">
-            <div>
-              <h3 className="font-display text-lg font-semibold">{card.fmt}</h3>
-              <p className="text-xs mt-1.5" style={{ color: 'var(--text-secondary)' }}>{card.desc}</p>
-            </div>
-            {card.href ? (
-              <a href={card.href} target="_blank" rel="noreferrer" className="aegis-btn-primary rounded-xl px-4 py-2 text-xs inline-flex items-center justify-center gap-2">
-                <Download className="w-3.5 h-3.5" /> Export {card.fmt.split(' ')[0]}
-              </a>
-            ) : (
-              <button onClick={card.action} className="aegis-btn-ghost rounded-xl px-4 py-2 text-xs inline-flex items-center justify-center gap-2">
-                <Download className="w-3.5 h-3.5" /> Print / Save PDF
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function NotificationsPage() {
   const [items, setItems] = useState<NotificationItem[]>([]);
-  const load = () => api.notifications().then((r) => setItems(r.items));
-  useEffect(() => { load(); }, []);
+  const [err, setErr] = useState('');
+
+  const load = () => {
+    api
+      .notifications()
+      .then((r) => setItems(r.items))
+      .catch((e) => setErr(e instanceof Error ? e.message : 'Failed to load notifications'));
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  if (err) return <ServiceOfflineState error={err} />;
+
   return (
-    <div className="space-y-5">
-      <PageHeader eyebrow="System Alerts" title="Notifications" description="Corridor anomaly updates, perceptual match alerts, and evaluation confirmations." />
-      <div className="space-y-3">
-        {items.map((n) => (
-          <div key={n.id} className="glass-panel rounded-2xl p-4 flex items-start justify-between gap-4">
-            <div className="flex items-start gap-3">
-              <Bell className="w-4 h-4 mt-0.5 shrink-0" style={{ color: n.is_read ? 'var(--text-muted)' : 'var(--accent)' }} />
-              <div>
-                <div className="text-sm font-medium">{n.title}</div>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{n.message}</p>
+    <div className="space-y-6">
+      <PageHeader eyebrow="ALERTS" title="Notifications" subtitle="Corridor spikes, perceptual image matches, and pipeline events." />
+      {items.length === 0 ? (
+        <EmptyState title="No Notifications" description="You are all caught up." />
+      ) : (
+        <div className="space-y-3">
+          {items.map((n) => (
+            <div key={n.id} className="glass-panel rounded-2xl p-4 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Bell className="w-4 h-4 mt-1 flex-shrink-0" style={{ color: 'var(--accent)' }} />
+                <div>
+                  <div className="text-sm font-semibold">{n.title}</div>
+                  <div className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{n.message}</div>
+                </div>
               </div>
+              {!n.is_read && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api.markNotificationRead(n.id);
+                    load();
+                  }}
+                  className="aegis-btn-ghost px-3 py-1.5 rounded-xl text-xs inline-flex items-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5" /> Mark read
+                </button>
+              )}
             </div>
-            {!n.is_read && (
-              <button onClick={async () => { await api.markNotificationRead(n.id); load(); }} className="aegis-btn-ghost rounded-lg px-2.5 py-1 text-[11px] shrink-0">
-                Mark read
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 export function ActivityHistoryPage() {
-  const [logs, setLogs] = useState<AuditLogItem[]>([]);
-  useEffect(() => { api.audit().then((r) => setLogs(r.items)); }, []);
+  const [items, setItems] = useState<AuditLogItem[]>([]);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api
+      .audit()
+      .then((r) => setItems(r.items))
+      .catch((e) => setErr(e instanceof Error ? e.message : 'Failed to load audit logs'));
+  }, []);
+
+  if (err) return <ServiceOfflineState error={err} />;
+
   return (
-    <div className="space-y-5">
-      <PageHeader eyebrow="Immutable Append-Only Ledger" title="Activity History" description="Audit trail recording screenings, case mutations, profile updates, and report exports." />
-      <div className="glass-panel rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-                <th className="p-3.5">Action</th>
-                <th className="p-3.5">Actor</th>
-                <th className="p-3.5">Resource</th>
-                <th className="p-3.5">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((l) => (
-                <tr key={l.id} className="border-b last:border-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <td className="p-3.5 font-mono" style={{ color: 'var(--accent)' }}>{l.action}</td>
-                  <td className="p-3.5">{l.actor_email} <span className="opacity-60">({l.actor_role})</span></td>
-                  <td className="p-3.5 font-mono">{l.resource_type} {l.resource_id}</td>
-                  <td className="p-3.5" style={{ color: 'var(--text-muted)' }}>{new Date(l.created_at).toLocaleString()}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="APPEND-ONLY AUDIT TRAIL"
+        title="Workspace Activity History"
+        subtitle="Every screening, investigation update, export, and role change is stamped with its actor identity."
+      />
+      <div className="glass-panel rounded-3xl overflow-hidden">
+        <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+          {items.map((a) => (
+            <div key={a.id} className="p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-3">
+                <History className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                <div>
+                  <span className="font-mono font-semibold">{a.action}</span>
+                  <span className="mx-2" style={{ color: 'var(--text-muted)' }}>·</span>
+                  <span style={{ color: 'var(--text-secondary)' }}>{a.actor_email} ({a.actor_role})</span>
+                </div>
+              </div>
+              <div className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {a.resource_type}: {a.resource_id} · {new Date(a.created_at).toLocaleString()}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>
   );
 }
 
-export function SettingsSecurityPage({ section = 'settings' }: { section?: 'settings' | 'security' }) {
+export function SettingsSecurityPage({ section }: { section: 'settings' | 'security' }) {
   const { user, updateLocalUser } = useAuth();
   const { theme, setTheme } = useTheme();
   const [fullName, setFullName] = useState(user?.full_name || '');
-  const [org, setOrg] = useState(user?.organization || '');
   const [designation, setDesignation] = useState(user?.designation || '');
-  const [mfa, setMfa] = useState(Boolean(user?.mfa_enabled));
-  const [saved, setSaved] = useState(false);
+  const [savedMsg, setSavedMsg] = useState('');
+  const [roster, setRoster] = useState<UserProfile[]>([]);
 
-  const onSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const updated = await api.updateProfile({ full_name: fullName, organization: org, designation, mfa_enabled: mfa, theme_preference: theme }, user?.email);
-    updateLocalUser(updated);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
-  };
+  useEffect(() => {
+    if (user?.role === 'Admin') {
+      api.adminUsers().then((r) => setRoster(r.items)).catch(() => {});
+    }
+  }, [user?.role]);
+
+  if (!user) return null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <PageHeader
-        eyebrow="Workspace Preferences & Access Control"
-        title={section === 'security' ? 'Security & Access' : 'Settings'}
-        description="Manage profile details, MFA enrollment status, visual themes, and RBAC workspace defaults."
+        eyebrow={section === 'security' ? 'SECURITY & MFA' : 'PREFERENCES & GOVERNANCE'}
+        title={section === 'security' ? 'Security & Sessions' : 'Workspace Settings'}
+        subtitle="Manage your profile, 5-theme atmosphere, TOTP two-factor authentication, and active sessions."
       />
-      <form onSubmit={onSave} className="glass-panel rounded-2xl p-6 space-y-5 max-w-3xl">
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Full Name</label>
-            <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full aegis-input rounded-xl px-3.5 py-2.5 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Organization</label>
-            <input value={org} onChange={(e) => setOrg(e.target.value)} className="w-full aegis-input rounded-xl px-3.5 py-2.5 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Designation</label>
-            <input value={designation} onChange={(e) => setDesignation(e.target.value)} className="w-full aegis-input rounded-xl px-3.5 py-2.5 text-sm" />
-          </div>
-          <div>
-            <label className="block text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>Assigned Role (RBAC)</label>
-            <input readOnly value={user?.role || 'Lead Analyst'} className="w-full aegis-input rounded-xl px-3.5 py-2.5 text-sm opacity-75 font-mono" />
+
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div className="glass-panel rounded-3xl p-6 space-y-4">
+          <div className="font-display text-lg font-semibold">Profile & Theme</div>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Full Name</label>
+              <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full aegis-input rounded-xl px-3.5 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Designation</label>
+              <input value={designation} onChange={(e) => setDesignation(e.target.value)} className="w-full aegis-input rounded-xl px-3.5 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs mb-2" style={{ color: 'var(--text-muted)' }}>Visual Theme</label>
+              <ThemeSwitcher />
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const updated = await api.updateProfile({ full_name: fullName, designation, theme_preference: theme as ThemeId });
+                updateLocalUser(updated);
+                setTheme(updated.theme_preference);
+                setSavedMsg('Profile preferences saved.');
+                setTimeout(() => setSavedMsg(''), 2500);
+              }}
+              className="aegis-btn-primary px-4 py-2.5 rounded-xl text-xs"
+            >
+              Save Changes
+            </button>
+            {savedMsg && <div className="text-xs" style={{ color: 'var(--risk-low)' }}>{savedMsg}</div>}
           </div>
         </div>
 
-        <label className="flex items-center justify-between p-4 rounded-xl cursor-pointer" style={{ background: 'var(--bg-surface-hover)' }}>
-          <div className="flex items-center gap-3">
-            <Lock className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <div>
-              <div className="text-sm font-medium">Require TOTP Two-Factor Authentication</div>
-              <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Enforced via Supabase MFA factor when connected.</div>
-            </div>
+        <div className="glass-panel rounded-3xl p-6 space-y-4">
+          <div className="font-display text-lg font-semibold flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5" style={{ color: 'var(--accent)' }} /> Account Security
           </div>
-          <input type="checkbox" checked={mfa} onChange={(e) => setMfa(e.target.checked)} />
-        </label>
+          <div className="p-4 rounded-2xl text-xs space-y-1" style={{ background: 'var(--bg-input)' }}>
+            <div>Signed in as <span className="font-mono font-semibold">{user.email}</span></div>
+            <div>Role: <span className="font-mono" style={{ color: 'var(--accent)' }}>{user.role}</span> · TOTP MFA: {user.mfa_enabled ? 'Enabled' : 'Not enrolled'}</div>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <Link to="/auth/mfa-enroll" className="aegis-btn-primary px-4 py-2 rounded-xl text-xs">
+              Enroll TOTP MFA
+            </Link>
+            <Link to="/auth/sessions" className="aegis-btn-ghost px-4 py-2 rounded-xl text-xs">
+              Manage Active Sessions
+            </Link>
+            <Link to="/history" className="aegis-btn-ghost px-4 py-2 rounded-xl text-xs">
+              View Audit Trail
+            </Link>
+          </div>
+        </div>
+      </div>
 
-        <div>
-          <div className="text-xs font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Visual Theme Identity</div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            {THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTheme(t.id)}
-                className="rounded-xl p-2.5 text-left transition-all"
-                style={{
-                  background: theme === t.id ? 'var(--accent-soft)' : 'var(--bg-input)',
-                  border: `1px solid ${theme === t.id ? 'var(--border-strong)' : 'var(--border-subtle)'}`,
-                }}
-              >
-                <div className="w-4 h-4 rounded-full mb-1.5" style={{ background: t.swatch }} />
-                <div className="text-xs font-medium">{t.name}</div>
-              </button>
+      {/* Single-Admin Oversight Panel (Restricted strictly to Admin: Abrar) */}
+      {user.role === 'Admin' && (
+        <div className="glass-panel-elevated rounded-3xl p-6 space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.2em]" style={{ color: 'var(--accent)' }}>
+                SINGLE-ADMIN GOVERNANCE
+              </div>
+              <div className="font-display text-lg font-semibold flex items-center gap-2">
+                <Users className="w-5 h-5" style={{ color: 'var(--accent)' }} /> Workspace Roster & Role Control
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-3 py-1 rounded-full bg-amber-500/15 text-amber-300">
+              <ShieldAlert className="w-3.5 h-3.5" /> Single-Admin Invariant Enforced
+            </span>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-3">
+            {roster.map((member) => (
+              <div key={member.id} className="p-3.5 rounded-2xl flex items-center justify-between gap-3" style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)' }}>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold truncate">{member.full_name}</div>
+                  <div className="text-[11px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
+                    {member.email}
+                  </div>
+                </div>
+                {member.role === 'Admin' ? (
+                  <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg" style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}>
+                    Admin (Primary)
+                  </span>
+                ) : (
+                  <select
+                    value={member.role}
+                    onChange={async (e) => {
+                      const nextRole = e.target.value as 'Lead Analyst' | 'Investigator';
+                      const updated = await api.adminUpdateRole(member.id, nextRole);
+                      setRoster((prev) => prev.map((u) => (u.id === member.id ? updated : u)));
+                    }}
+                    className="aegis-input rounded-xl px-2.5 py-1.5 text-xs font-mono"
+                  >
+                    <option value="Lead Analyst">Lead Analyst</option>
+                    <option value="Investigator">Investigator</option>
+                  </select>
+                )}
+              </div>
             ))}
           </div>
         </div>
-
-        <div className="flex items-center gap-3">
-          <button type="submit" className="aegis-btn-primary rounded-xl px-5 py-2.5 text-xs">Save Preferences</button>
-          {saved && <span className="text-xs inline-flex items-center gap-1" style={{ color: 'var(--risk-low)' }}><CheckCircle2 className="w-3.5 h-3.5" /> Saved to database</span>}
-        </div>
-      </form>
+      )}
     </div>
   );
 }
@@ -224,25 +355,11 @@ export function SettingsSecurityPage({ section = 'settings' }: { section?: 'sett
 export function HelpDocsPage() {
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow="Architecture & Ethical Boundaries" title="Help & Documentation" description="AegisRoute 3-stage defense framing and non-negotiable privacy guarantees." />
-      <div className="grid md:grid-cols-3 gap-5">
-        {[
-          { step: 'Stage 01', title: 'Input & Privacy Gate', body: 'SHA-256 artifact hashing, EXIF/GPS metadata stripping, skin-tone face-region blur before persistent storage, and PII redaction regexes.' },
-          { step: 'Stage 02', title: 'AI Screening (DL + ML)', body: 'Multilingual NLP coercion scoring (EN/UR/Roman Urdu), perceptual dHash similarity matching, error-level forgery + Grad-CAM hook, and tabular risk fusion.' },
-          { step: 'Stage 03', title: 'Link Graph', body: 'Neo4j-compatible Cypher schema connecting masked Phones, Handles, PaymentTags, Corridors, ListingClusters, and ImageHashes.' },
-        ].map((s) => (
-          <div key={s.step} className="glass-panel rounded-2xl p-5 space-y-2">
-            <div className="text-[11px] font-mono uppercase tracking-[0.18em]" style={{ color: 'var(--accent)' }}>{s.step}</div>
-            <h3 className="font-display text-lg font-semibold flex items-center gap-2"><BookOpen className="w-4 h-4 opacity-70" /> {s.title}</h3>
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>{s.body}</p>
-          </div>
-        ))}
-      </div>
-      <div className="glass-panel rounded-2xl p-5 flex items-start gap-3">
-        <ShieldCheck className="w-5 h-5 mt-0.5 shrink-0" style={{ color: 'var(--risk-low)' }} />
-        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          <strong>Explicit Boundaries:</strong> Passive OSINT screening only. Zero automated DMs, zero sting chats, zero explicit media/CSAM ingestion, zero live FIA/police database claims, and zero automated legal verdicts.
-        </p>
+      <PageHeader eyebrow="CHARTER & ARCHITECTURE" title="Passive OSINT & Privacy Guide" subtitle="Operational guardrails for AegisRoute analysts." />
+      <div className="glass-panel rounded-3xl p-6 text-sm space-y-3" style={{ color: 'var(--text-secondary)' }}>
+        <p>1. Passive OSINT only — zero direct messaging, baiting, or sting operations.</p>
+        <p>2. Every submission passes through SHA-256 hashing, EXIF stripping, and automated face/PII redaction before persistence.</p>
+        <p>3. Shared workspace visibility ensures peer records are never siloed, while every action carries actor attribution.</p>
       </div>
     </div>
   );

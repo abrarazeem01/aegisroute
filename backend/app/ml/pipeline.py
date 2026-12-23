@@ -93,7 +93,18 @@ INDICATOR_RULES: List[Dict[str, object]] = [
         "severity": "medium",
         "keywords": [
             "urgent", "only 4 seats", "today", "foran", "whatsapp only",
-            "no written lease", "فوری", "صرف واٹس ایپ",
+            "no written lease", "فوری", "صرف واٹس ایپ", "limited seats", "hurry",
+        ],
+    },
+    {
+        "code": "UNREALISTIC_LURE",
+        "label": "Unrealistic salary or luxury-perk recruitment lure",
+        "weight": 20.0,
+        "severity": "high",
+        "keywords": [
+            "five star", "5 star", "five-star", "luxury", "free ticket", "free accommodation",
+            "free food", "high salary", "3500 aed", "4000 aed", "5000 aed", "lakhs",
+            "no skills", "without degree", "koi degree nahi", "زیادہ تنخواہ", "فائیو اسٹار",
         ],
     },
 ]
@@ -107,6 +118,28 @@ def detect_language(text: str) -> str:
     if any(m in low for m in roman_markers):
         return "roman_ur"
     return "en"
+
+
+_NLP_MODEL = None
+
+
+def _get_tfidf_logreg_nlp():
+    """Train/cache multilingual TF-IDF + LogisticRegression fallback on coercion_nlp fixtures."""
+    global _NLP_MODEL
+    if _NLP_MODEL is not None:
+        return _NLP_MODEL
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from data_loader.generator import TEXT_TEMPLATES
+
+    texts = [str(t["text"]) for t in TEXT_TEMPLATES]
+    labels = [int(t["label"]) for t in TEXT_TEMPLATES]
+    vec = TfidfVectorizer(ngram_range=(1, 2), analyzer="char_wb", min_df=1, max_features=4000)
+    X = vec.fit_transform(texts)
+    clf = LogisticRegression(max_iter=400, random_state=42)
+    clf.fit(X, labels)
+    _NLP_MODEL = (vec, clf)
+    return _NLP_MODEL
 
 
 def score_text_indicators(text: str) -> Tuple[float, List[Dict[str, object]], Dict[str, float]]:
@@ -128,20 +161,30 @@ def score_text_indicators(text: str) -> Tuple[float, List[Dict[str, object]], Di
                 "code": rule["code"],
                 "label": rule["label"],
                 "severity": rule["severity"],
-                "matched_terms": hits[:3],
-                "explanation": f"Detected {len(hits)} indicator cue(s) commonly observed in unverified or coercive recruitment notices.",
+                "matched_terms": hits[:4],
             })
             if rule["code"] == "ADVANCE_FEE":
                 flags["advance_fee_requested"] = 1.0
             elif rule["code"] == "PASSPORT_SURRENDER":
                 flags["passport_surrender_requested"] = 1.0
-            elif rule["code"] == "GUARANTEED_VISA":
+            elif rule["code"] in ("GUARANTEED_VISA", "UNREALISTIC_LURE"):
                 flags["visit_visa_work_promise"] = 1.0
                 flags["unlicensed_agent_claim"] = 1.0
             elif rule["code"] == "URGENCY_PRESSURE":
                 flags["urgency_pressure_score"] = 0.85
 
-    nlp_score = min(1.0, raw_score / 75.0)
+    rule_score = min(1.0, raw_score / 65.0)
+    try:
+        vec, clf = _get_tfidf_logreg_nlp()
+        ml_nlp_prob = float(clf.predict_proba(vec.transform([text or ""]))[0, 1])
+    except Exception:
+        ml_nlp_prob = 0.0
+
+    # Blend rule hits with TF-IDF/LogReg so text-only inputs always get real non-zero scoring
+    if triggered:
+        nlp_score = round(min(1.0, max(rule_score, 0.55 * rule_score + 0.45 * ml_nlp_prob)), 3)
+    else:
+        nlp_score = round(min(0.68, ml_nlp_prob * 0.72), 3)
     return nlp_score, triggered, flags
 
 
@@ -256,6 +299,71 @@ def train_or_load_fusion_model(force_retrain: bool = False) -> Tuple[GradientBoo
     return clf, metrics
 
 
+def analyze_room_condition(image_bytes: bytes | None) -> Dict[str, object]:
+    """Visual room-condition & hostel safety heuristics (lighting, edge/latch structure, clutter)."""
+    if not image_bytes:
+        return {
+            "lighting_score": 0.5,
+            "structure_edge_score": 0.5,
+            "clutter_variance": 0.0,
+            "condition_flags": [],
+        }
+    with Image.open(io.BytesIO(image_bytes)) as img:
+        gray = img.convert("L").resize((128, 128), Image.Resampling.BILINEAR)
+        arr = np.asarray(gray, dtype=np.float32)
+
+    brightness = float(np.mean(arr)) / 255.0
+    gx = np.abs(np.diff(arr, axis=1)).mean() / 255.0
+    gy = np.abs(np.diff(arr, axis=0)).mean() / 255.0
+    edge_density = round(min(1.0, (gx + gy) * 4.5), 3)
+    clutter_var = round(min(1.0, float(np.std(arr)) / 95.0), 3)
+
+    flags: List[str] = []
+    if brightness < 0.28:
+        flags.append("LOW_LIGHTING_DIM_INTERIOR")
+    if edge_density < 0.14:
+        flags.append("WEAK_DOOR_WINDOW_LATCH_CONTRAST")
+    if clutter_var > 0.72:
+        flags.append("HIGH_CLUTTER_OR_DAMAGE_VARIANCE")
+
+    return {
+        "lighting_score": round(brightness, 3),
+        "structure_edge_score": edge_density,
+        "clutter_variance": clutter_var,
+        "condition_flags": flags,
+    }
+
+
+MLP_MODEL_PATH = MODEL_DIR / "risk_fusion_mlp.pkl"
+
+
+def train_or_load_mlp_fusion(force_retrain: bool = False):
+    """Train/load ANN/MLP fusion classifier alongside LightGBM/GBDT fusion."""
+    from sklearn.neural_network import MLPClassifier
+    from sklearn.preprocessing import StandardScaler
+    from sklearn.pipeline import make_pipeline
+
+    if not force_retrain and MLP_MODEL_PATH.exists():
+        with MLP_MODEL_PATH.open("rb") as f:
+            return pickle.load(f)
+
+    paths = generate_all_fixtures()
+    X, y = [], []
+    with open(paths["tabular_csv"], "r", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            X.append([float(row[col]) for col in FEATURES])
+            y.append(int(row["label_high_risk"]))
+
+    mlp = make_pipeline(
+        StandardScaler(),
+        MLPClassifier(hidden_layer_sizes=(32, 16), max_iter=500, random_state=42),
+    )
+    mlp.fit(np.asarray(X, dtype=np.float32), np.asarray(y, dtype=np.int32))
+    with MLP_MODEL_PATH.open("wb") as f:
+        pickle.dump(mlp, f)
+    return mlp
+
+
 def categorize_risk(score: float) -> str:
     if score >= 75:
         return "High"
@@ -274,8 +382,11 @@ def run_screening_pipeline(
     artifact_id: str = "tmp",
     reuse_count: int = 0,
     price_anomaly_ratio: float = 1.0,
+    rent_z_score: float = 0.0,
+    deposit_to_rent_ratio: float = 1.0,
+    fusion_engine: str = "lightgbm",
 ) -> Dict[str, object]:
-    """Run Stage 2 AI screening and return explainable, non-accusatory assessment."""
+    """Run Stage 2 AI screening and return concise structured risk assessment."""
     lang = detect_language(text)
     nlp_score, triggered, flags = score_text_indicators(text)
 
@@ -297,12 +408,41 @@ def run_screening_pipeline(
         float(nlp_score),
     ]], dtype=np.float32)
 
-    ml_prob = float(clf.predict_proba(vec)[0, 1])
-    forgery_boost = float(forgery_info["forgery_score"]) * 0.14
-    if nlp_score >= 0.75:
-        blended = min(0.99, max(0.76, 0.45 * ml_prob + 0.52 * nlp_score + forgery_boost))
+    gbdt_prob = float(clf.predict_proba(vec)[0, 1])
+    if fusion_engine == "ann_mlp":
+        mlp = train_or_load_mlp_fusion()
+        ml_prob = float(mlp.predict_proba(vec)[0, 1])
     else:
-        blended = min(0.99, max(0.03, 0.50 * ml_prob + 0.45 * nlp_score + forgery_boost))
+        ml_prob = gbdt_prob
+
+    forgery_boost = float(forgery_info["forgery_score"]) * 0.14
+    bait_boost = 0.0
+    if rent_z_score <= -2.0:
+        bait_boost += min(0.45, abs(rent_z_score) * 0.14)
+        triggered.append({
+            "code": "UNDERPRICED_BAIT_ANOMALY",
+            "label": f"Underpriced bait rent ({rent_z_score}σ below hub median)",
+            "severity": "high",
+            "matched_terms": [f"z={rent_z_score}"],
+        })
+    if deposit_to_rent_ratio >= 2.0:
+        bait_boost += min(0.35, deposit_to_rent_ratio * 0.11)
+        triggered.append({
+            "code": "EXCESSIVE_DEPOSIT_RATIO",
+            "label": f"Advance-fee deposit ratio ({deposit_to_rent_ratio:.2f}x monthly rent)",
+            "severity": "high",
+            "matched_terms": [f"ratio={deposit_to_rent_ratio:.2f}x"],
+        })
+
+    if nlp_score >= 0.75:
+        blended = min(0.99, max(0.76, 0.45 * ml_prob + 0.52 * nlp_score + forgery_boost + bait_boost))
+    else:
+        blended = min(0.99, max(0.03, 0.48 * ml_prob + 0.44 * nlp_score + forgery_boost + bait_boost))
+
+    # Block Low / safe verdicts whenever extreme rent or deposit anomalies trigger, even if pHash matches == 0
+    if rent_z_score <= -2.0 or deposit_to_rent_ratio >= 2.0:
+        blended = max(blended, 0.58)
+
     risk_score = round(blended * 100.0, 1)
     category = categorize_risk(risk_score)
 

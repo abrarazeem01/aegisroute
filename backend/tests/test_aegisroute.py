@@ -91,21 +91,36 @@ def test_api_health_dashboard_precheck_and_export():
         assert r.status_code == 200
         assert r.json()["status"] == "operational"
 
-        d = client.get("/api/v1/dashboard/overview")
-        assert d.status_code == 200
-        assert d.json()["totals"]["submissions"] > 0
+        # Unauthenticated dashboard must return 401
+        assert client.get("/api/v1/dashboard/overview").status_code == 401
 
-        p = client.post("/api/v1/precheck", json={
-            "text": "Urgent Dubai visa 100% guarantee, send 120000 advance EasyPaisa 0300-5551234 passport jama",
-            "corridor": "PK-GULF",
-            "source_type": "job_ad",
-            "city_hub": "Lahore",
-        })
+        # Login as Abrar and Monam
+        tok_abrar = client.post("/api/v1/auth/login", json={"email": "abrar@aegisroute.org", "password": "Abrar!Aegis2026"}).json()["access_token"]
+        tok_monam = client.post("/api/v1/auth/login", json={"email": "monam@aegisroute.org", "password": "Monam!Aegis2026"}).json()["access_token"]
+        h_abrar = {"Authorization": f"Bearer {tok_abrar}"}
+        h_monam = {"Authorization": f"Bearer {tok_monam}"}
+
+        p = client.post(
+            "/api/v1/precheck",
+            headers=h_abrar,
+            json={
+                "text": "Urgent Dubai visa 100% guarantee, send 120000 advance EasyPaisa 0300-5551234 passport jama",
+                "corridor": "PK-GULF",
+                "source_type": "job_ad",
+                "city_hub": "Lahore",
+            },
+        )
         assert p.status_code == 200
         body = p.json()
         assert body["exif_stripped"] is True
         assert "0300-5551234" not in body["redacted_text"]
 
-        exp = client.get("/api/v1/reports/export?format=csv")
+        # Abrar sees his submission; Monam does NOT see Abrar's submission
+        d_abrar = client.get("/api/v1/dashboard/overview", headers=h_abrar).json()
+        d_monam = client.get("/api/v1/dashboard/overview", headers=h_monam).json()
+        assert any(rec["record_code"] == body["record_code"] for rec in d_abrar["recent_records"])
+        assert all(rec["record_code"] != body["record_code"] for rec in d_monam["recent_records"])
+
+        exp = client.get("/api/v1/reports/export?format=csv", headers=h_abrar)
         assert exp.status_code == 200
         assert "record_code" in exp.text

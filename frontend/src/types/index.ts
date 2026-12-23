@@ -21,6 +21,15 @@ export interface UserProfile {
   created_at: string;
 }
 
+export interface UserSessionItem {
+  id: string;
+  device_label: string;
+  user_agent: string;
+  created_at: string;
+  last_active_at: string;
+  revoked: number;
+}
+
 export interface TriggeredIndicator {
   code: string;
   label: string;
@@ -54,6 +63,9 @@ export interface IntelligenceRecord {
   forgery_score: number;
   gradcam_artifact_path?: string | null;
   cluster_code?: string | null;
+  submitted_by?: string;
+  submitted_by_name?: string;
+  submitted_by_email?: string;
   created_at: string;
   private_note?: string;
   collection_name?: string;
@@ -94,6 +106,8 @@ export interface Investigation {
   priority: 'Low' | 'Medium' | 'High' | 'Critical';
   corridor: string;
   owner_id: string;
+  owner_name?: string;
+  owner_email?: string;
   linked_record_ids: string[];
   observations: { author: string; note: string; ts: string }[];
   created_at: string;

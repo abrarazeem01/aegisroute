@@ -1,252 +1,99 @@
-import React, { useEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { motion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Shield, Lock, Share2, Cpu } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { ArrowLeft, ShieldCheck } from 'lucide-react';
+import { AegisShieldScene, GlobalIntelligenceScene, LaocoonLiquidMetalScene } from '../../components/three/AegisScenes';
+import { VideoChoreographySlot } from '../../components/media/VideoChoreography';
+import { ThemeSwitcher } from '../../components/shared/ThemeSwitcher';
 
-function IntelligenceSphereCanvas() {
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const [fallback, setFallback] = useState(false);
-
-  useEffect(() => {
-    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced || !mountRef.current) {
-      setFallback(true);
-      return;
-    }
-
-    const container = mountRef.current;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      setFallback(true);
-      return;
-    }
-
-    const width = container.clientWidth || 800;
-    const height = container.clientHeight || 560;
-    renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    container.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 100);
-    camera.position.z = 5.4;
-
-    // Core intelligence sphere (wireframe icosahedron)
-    const geo = new THREE.IcosahedronGeometry(1.65, 2);
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.28,
-    });
-    const sphere = new THREE.Mesh(geo, mat);
-    scene.add(sphere);
-
-    // Inner protective shield core
-    const coreGeo = new THREE.OctahedronGeometry(0.78, 1);
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: 0x7dd3fc,
-      wireframe: true,
-      transparent: true,
-      opacity: 0.55,
-    });
-    const core = new THREE.Mesh(coreGeo, coreMat);
-    scene.add(core);
-
-    // Orbital rings
-    const ringGeo = new THREE.TorusGeometry(2.25, 0.012, 16, 120);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 });
-    const ring1 = new THREE.Mesh(ringGeo, ringMat);
-    ring1.rotation.x = Math.PI / 2.6;
-    scene.add(ring1);
-
-    const ring2 = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.2 }));
-    ring2.rotation.x = -Math.PI / 3.1;
-    ring2.rotation.y = Math.PI / 5;
-    scene.add(ring2);
-
-    // Particle constellation
-    const count = 420;
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      const r = 2.4 + Math.random() * 2.4;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      pos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      pos[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-      pos[i * 3 + 2] = r * Math.cos(phi);
-    }
-    const pGeo = new THREE.BufferGeometry();
-    pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const pMat = new THREE.PointsMaterial({ color: 0x7dd3fc, size: 0.032, transparent: true, opacity: 0.65 });
-    const particles = new THREE.Points(pGeo, pMat);
-    scene.add(particles);
-
-    let mx = 0;
-    let my = 0;
-    const onMove = (e: MouseEvent) => {
-      mx = (e.clientX / window.innerWidth - 0.5) * 0.5;
-      my = (e.clientY / window.innerHeight - 0.5) * 0.35;
-    };
-    window.addEventListener('mousemove', onMove);
-
-    const onResize = () => {
-      if (!container) return;
-      const w = container.clientWidth || 800;
-      const h = container.clientHeight || 560;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    };
-    window.addEventListener('resize', onResize);
-
-    let raf = 0;
-    const animate = () => {
-      raf = requestAnimationFrame(animate);
-      sphere.rotation.y += 0.0028;
-      sphere.rotation.x += 0.0009;
-      core.rotation.y -= 0.005;
-      core.rotation.z += 0.002;
-      ring1.rotation.z += 0.002;
-      ring2.rotation.z -= 0.0014;
-      particles.rotation.y += 0.0006;
-      camera.position.x += (mx - camera.position.x) * 0.03;
-      camera.position.y += (-my - camera.position.y) * 0.03;
-      camera.lookAt(scene.position);
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('resize', onResize);
-      renderer.dispose();
-      if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
-    };
-  }, []);
-
-  if (fallback) {
-    return (
-      <img
-        src="/assets/hero-obsidian.jpg"
-        alt="AegisRoute 3D Intelligence"
-        className="w-full h-full object-cover opacity-55"
-      />
-    );
-  }
-  return <div ref={mountRef} className="w-full h-full" />;
-}
+gsap.registerPlugin(ScrollTrigger);
 
 export function AegisExperiencePage() {
-  const navigate = useNavigate();
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (mq.matches || !containerRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>('.exp-panel').forEach((el) => {
+        gsap.from(el, {
+          opacity: 0,
+          y: 36,
+          duration: 0.8,
+          ease: 'power3.out',
+          scrollTrigger: {
+            trigger: el,
+            start: 'top 82%',
+            once: true,
+          },
+        });
+      });
+    }, containerRef);
+    return () => ctx.revert();
+  }, []);
 
   return (
-    <div className="min-h-screen bg-[#05070c] text-slate-100">
-      {/* Top Floating Nav */}
-      <header className="fixed top-0 left-0 right-0 z-30 h-16 px-6 flex items-center justify-between bg-[#05070c]/60 backdrop-blur-xl border-b border-white/10">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl flex items-center justify-center bg-sky-400/15 border border-sky-400/35">
-            <Shield className="w-4 h-4 text-sky-400" />
-          </div>
-          <span className="font-display font-semibold tracking-wider text-sm">AEGISROUTE</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/precheck')} className="text-xs px-3.5 py-1.5 rounded-xl border border-white/15 hover:bg-white/5 transition">
-            Pre-Check
-          </button>
-          <button onClick={() => navigate('/')} className="text-xs px-4 py-1.5 rounded-xl bg-sky-400 text-slate-950 font-semibold hover:bg-sky-300 transition">
-            Enter Workspace
-          </button>
-        </div>
+    <div ref={containerRef} className="min-h-screen aegis-atmosphere">
+      <header className="sticky top-0 z-40 px-6 py-4 flex items-center justify-between backdrop-blur-md border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+        <Link to="/" className="inline-flex items-center gap-2 text-xs font-mono aegis-btn-ghost px-3.5 py-2 rounded-xl">
+          <ArrowLeft className="w-3.5 h-3.5" /> Return to Workspace
+        </Link>
+        <ThemeSwitcher compact />
       </header>
 
-      {/* Hero Section with Interactive Three.js Sphere */}
-      <section className="relative h-[92vh] min-h-[600px] flex items-center overflow-hidden pt-16">
-        <div className="absolute inset-0 opacity-85">
-          <IntelligenceSphereCanvas />
-        </div>
-        <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#05070c]/20 to-[#05070c] pointer-events-none" />
-
-        <div className="relative z-10 max-w-6xl mx-auto px-6 md:px-10 w-full">
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7 }}
-            className="max-w-3xl space-y-6"
-          >
-            <div className="text-xs font-mono uppercase tracking-[0.24em] text-sky-400">
-              AegisRoute Cinematic Experience • Nexus Sentinel Evolution
+      <div className="max-w-6xl mx-auto px-6 py-12 space-y-16">
+        <section className="exp-panel grid lg:grid-cols-2 gap-8 items-center">
+          <div className="space-y-4">
+            <div className="text-[11px] font-mono uppercase tracking-[0.24em]" style={{ color: 'var(--accent)' }}>
+              AEGIS EXPERIENCE
             </div>
-            <h1 className="font-display text-5xl md:text-7xl font-semibold leading-[1.03] tracking-tight text-white">
-              Cross-lingual intelligence against deceptive recruitment.
+            <h1 className="font-display text-4xl sm:text-5xl font-bold leading-tight">
+              Privacy-First Counter-Trafficking Architecture
             </h1>
-            <p className="text-base md:text-lg text-slate-300/90 max-w-xl leading-relaxed">
-              Privacy-first passive OSINT protecting vulnerable job seekers across Pakistan and outward migration corridors — before harm occurs.
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Explore the three-stage AegisRoute pipeline: cryptographic privacy gating, multimodal cross-lingual risk fusion, and Neo4j-compatible masked entity linking.
             </p>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                onClick={() => navigate('/')}
-                className="px-6 py-3 rounded-xl bg-sky-400 text-slate-950 font-semibold text-sm inline-flex items-center gap-2 hover:bg-sky-300 transition"
-              >
-                Open Intelligence Dashboard <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => navigate('/entities')}
-                className="px-6 py-3 rounded-xl border border-white/20 text-white text-sm hover:bg-white/5 transition"
-              >
-                Explore Link Graph
-              </button>
-            </div>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Editorial 3-Stage Architecture Section */}
-      <section className="max-w-6xl mx-auto px-6 md:px-10 py-20 space-y-12">
-        <div className="grid md:grid-cols-3 gap-6">
-          {[
-            { icon: Lock, stage: 'STAGE 01', title: 'Input & Privacy Gate', text: 'SHA-256 hashing, EXIF metadata stripping, face-region blur, and automated PII redaction before anything persists.' },
-            { icon: Cpu, stage: 'STAGE 02', title: 'AI Screening Engine', text: 'English, Urdu, and Roman Urdu coercion scoring, perceptual dHash matching, forgery ELA + Grad-CAM, and risk fusion ML.' },
-            { icon: Share2, stage: 'STAGE 03', title: 'Entity Link Graph', text: 'Neo4j-compatible masked relationship graph linking shared phones, handles, payment tags, flyers, and hostel clusters.' },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <div key={item.stage} className="rounded-3xl p-7 bg-white/[0.03] border border-white/10 backdrop-blur-xl space-y-3">
-                <Icon className="w-6 h-6 text-sky-400" />
-                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-slate-400">{item.stage}</div>
-                <h3 className="font-display text-xl font-semibold text-white">{item.title}</h3>
-                <p className="text-sm text-slate-400 leading-relaxed">{item.text}</p>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Visual Showcase */}
-        <div className="grid md:grid-cols-2 gap-6">
-          <div className="relative rounded-3xl overflow-hidden h-72 border border-white/10">
-            <img src="/assets/hero-obsidian.jpg" alt="AegisRoute Shield Architecture" className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#05070c] via-transparent to-transparent flex items-end p-6">
-              <div>
-                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sky-400">Zero Raw PII</div>
-                <div className="font-display text-xl font-semibold">Privacy-Preserving Artifact Pipeline</div>
-              </div>
-            </div>
+            <Link to="/precheck" className="inline-flex items-center gap-2 aegis-btn-primary px-5 py-3 rounded-xl text-xs">
+              <ShieldCheck className="w-4 h-4" /> Launch Pre-Check
+            </Link>
           </div>
-          <div className="relative rounded-3xl overflow-hidden h-72 border border-white/10">
-            <img src="/assets/network-corridor.jpg" alt="Pakistan to Gulf Corridor Intelligence" className="w-full h-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#05070c] via-transparent to-transparent flex items-end p-6">
-              <div>
-                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-sky-400">Pakistan-First & Portable</div>
-                <div className="font-display text-xl font-semibold">Modular Corridor Intelligence</div>
-              </div>
-            </div>
+          <div className="h-[380px] glass-panel rounded-3xl overflow-hidden">
+            <LaocoonLiquidMetalScene scrollSync />
           </div>
-        </div>
-      </section>
+        </section>
+
+        <section className="exp-panel grid lg:grid-cols-2 gap-8 items-center">
+          <div className="h-[360px] glass-panel rounded-3xl overflow-hidden order-2 lg:order-1">
+            <AegisShieldScene />
+          </div>
+          <div className="space-y-4 order-1 lg:order-2">
+            <div className="text-[11px] font-mono uppercase tracking-[0.24em]" style={{ color: 'var(--accent)' }}>
+              CRYPTOGRAPHIC PRIVACY GATE
+            </div>
+            <h2 className="font-display text-3xl font-bold">Zero Raw PII Persistence</h2>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Every uploaded flyer or hostel card undergoes EXIF stripping, automated face redaction, and SHA-256 hashing before any ML inference runs.
+            </p>
+            <VideoChoreographySlot slot="aegis-experience" className="relative overflow-hidden rounded-2xl h-44 glass-panel" />
+          </div>
+        </section>
+
+        <section className="exp-panel grid lg:grid-cols-2 gap-8 items-center">
+          <div className="space-y-4">
+            <div className="text-[11px] font-mono uppercase tracking-[0.24em]" style={{ color: 'var(--accent)' }}>
+              GLOBAL CORRIDORS
+            </div>
+            <h2 className="font-display text-3xl font-bold">Pakistan-Priority, Globally Portable</h2>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Corridor priors span PK-GULF, PK-EU, PK-SEA, and domestic accommodation hubs with Urdu, Roman Urdu, and English coercion detection.
+            </p>
+          </div>
+          <div className="h-[380px] glass-panel rounded-3xl overflow-hidden">
+            <GlobalIntelligenceScene />
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
