@@ -306,48 +306,53 @@ def _verify_supabase_token(token: str, expected_email: str) -> Optional[Dict[str
 # --- Auth & Profile ---
 @app.post("/api/v1/auth/login")
 def login(payload: LoginRequest, request: Request) -> Dict[str, Any]:
-    email_clean = payload.email.strip()
-    sb_user = _verify_supabase_token(payload.supabase_access_token, email_clean) if payload.supabase_access_token else None
+    try:
+        email_clean = payload.email.strip()
+        sb_user = _verify_supabase_token(payload.supabase_access_token, email_clean) if payload.supabase_access_token else None
 
-    with get_conn() as conn:
-        user = conn.execute("SELECT * FROM profiles WHERE lower(email)=lower(?)", (email_clean,)).fetchone()
-        if sb_user is not None:
-            new_hash = hash_password(payload.password)
-            if user:
-                if user["password_hash"] != new_hash:
-                    conn.execute("UPDATE profiles SET password_hash=? WHERE id=?", (new_hash, user["id"]))
-                    user = conn.execute("SELECT * FROM profiles WHERE id=?", (user["id"],)).fetchone()
-            else:
-                meta = sb_user.get("user_metadata") or {}
-                uid = f"usr-{uuid.uuid4().hex[:10]}"
-                now_iso = datetime.now(timezone.utc).isoformat()
-                full_name = str(meta.get("full_name") or email_clean.split("@")[0]).strip()
-                req_role = meta.get("role")
-                safe_role = req_role if req_role in ("Investigator", "Lead Analyst") else "Investigator"
-                conn.execute(
-                    """INSERT INTO profiles (id, full_name, email, password_hash, role, organization, created_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (uid, full_name, email_clean.lower(), new_hash, safe_role, "AegisRoute Research Unit", now_iso),
-                )
-                user = conn.execute("SELECT * FROM profiles WHERE id=?", (uid,)).fetchone()
-        elif not user or user["password_hash"] != hash_password(payload.password):
-            raise HTTPException(status_code=401, detail="Invalid email or password.")
-        token = _sign_session_token(user["id"], user["email"])
-        now = datetime.now(timezone.utc).isoformat()
-        ua = (request.headers.get("user-agent") or "Web Client")[:120]
-        device_label = "Desktop Browser" if "Windows" in ua or "Macintosh" in ua or "Linux" in ua else "Mobile / Client"
-        conn.execute(
-            """INSERT INTO user_sessions (id, user_id, token, device_label, user_agent, created_at, last_active_at, revoked)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 0)""",
-            (f"sess-{uuid.uuid4().hex[:10]}", user["id"], token, device_label, ua, now, now),
-        )
-    log_audit(user["email"], user["role"], "AUTH_LOGIN", "profile", user["id"])
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "mfa_required": bool(user["mfa_enabled"]),
-        "user": _safe_profile(user),
-    }
+        with get_conn() as conn:
+            user = conn.execute("SELECT * FROM profiles WHERE lower(email)=lower(?)", (email_clean,)).fetchone()
+            if sb_user is not None:
+                new_hash = hash_password(payload.password)
+                if user:
+                    if user["password_hash"] != new_hash:
+                        conn.execute("UPDATE profiles SET password_hash=? WHERE id=?", (new_hash, user["id"]))
+                        user = conn.execute("SELECT * FROM profiles WHERE id=?", (user["id"],)).fetchone()
+                else:
+                    meta = sb_user.get("user_metadata") or {}
+                    uid = f"usr-{uuid.uuid4().hex[:10]}"
+                    now_iso = datetime.now(timezone.utc).isoformat()
+                    full_name = str(meta.get("full_name") or email_clean.split("@")[0]).strip()
+                    req_role = meta.get("role")
+                    safe_role = req_role if req_role in ("Investigator", "Lead Analyst") else "Investigator"
+                    conn.execute(
+                        """INSERT INTO profiles (id, full_name, email, password_hash, role, organization, created_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (uid, full_name, email_clean.lower(), new_hash, safe_role, "AegisRoute Research Unit", now_iso),
+                    )
+                    user = conn.execute("SELECT * FROM profiles WHERE id=?", (uid,)).fetchone()
+            elif not user or user["password_hash"] != hash_password(payload.password):
+                raise HTTPException(status_code=401, detail="Invalid email or password.")
+            token = _sign_session_token(user["id"], user["email"])
+            now = datetime.now(timezone.utc).isoformat()
+            ua = (request.headers.get("user-agent") or "Web Client")[:120]
+            device_label = "Desktop Browser" if "Windows" in ua or "Macintosh" in ua or "Linux" in ua else "Mobile / Client"
+            conn.execute(
+                """INSERT INTO user_sessions (id, user_id, token, device_label, user_agent, created_at, last_active_at, revoked)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 0)""",
+                (f"sess-{uuid.uuid4().hex[:10]}", user["id"], token, device_label, ua, now, now),
+            )
+        log_audit(user["email"], user["role"], "AUTH_LOGIN", "profile", user["id"])
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "mfa_required": bool(user["mfa_enabled"]),
+            "user": _safe_profile(user),
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Login failed: {type(exc).__name__}: {exc}")
 
 
 @app.post("/api/v1/auth/register")
