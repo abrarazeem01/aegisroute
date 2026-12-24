@@ -309,7 +309,8 @@ def _verify_supabase_token(token: str, expected_email: str) -> Optional[Dict[str
 def login(payload: LoginRequest, request: Request) -> Dict[str, Any]:
     try:
         email_clean = payload.email.strip()
-        sb_user = _verify_supabase_token(payload.supabase_access_token, email_clean) if payload.supabase_access_token else None
+        sb_token = getattr(payload, "supabase_access_token", None)
+        sb_user = _verify_supabase_token(sb_token, email_clean) if sb_token else None
 
         with get_conn() as conn:
             user = conn.execute("SELECT * FROM profiles WHERE lower(email)=lower(?)", (email_clean,)).fetchone()
