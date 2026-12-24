@@ -45,15 +45,17 @@ export const api = {
       pipeline_stages: string[];
     }>('/health'),
 
-  login: (email: string, password: string, supabaseAccessToken?: string) =>
-    request<{ access_token: string; mfa_required: boolean; user: UserProfile }>('/auth/login', {
+  login: (email: string, password: string, supabaseAccessToken?: string) => {
+    const payload: { email: string; password: string; supabase_access_token?: string } = {
+      email,
+      password,
+      ...(supabaseAccessToken ? { supabase_access_token: supabaseAccessToken } : {}),
+    };
+    return request<{ access_token: string; mfa_required: boolean; user: UserProfile }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({
-        email,
-        password,
-        ...(supabaseAccessToken ? { supabase_access_token: supabaseAccessToken } : {}),
-      }),
-    }),
+      body: JSON.stringify(payload),
+    });
+  },
 
   register: (payload: { full_name: string; email: string; password: string; role: string; organization: string }) =>
     request<{ access_token: string; verification_sent: boolean; user: UserProfile }>('/auth/register', {

@@ -100,6 +100,11 @@ def test_api_health_dashboard_precheck_and_export():
         h_abrar = {"Authorization": f"Bearer {tok_abrar}"}
         h_monam = {"Authorization": f"Bearer {tok_monam}"}
 
+        openapi = client.get("/openapi.json").json()
+        login_schema_ref = openapi["paths"]["/api/v1/auth/login"]["post"]["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+        login_schema = openapi["components"]["schemas"][login_schema_ref.rsplit("/", 1)[-1]]
+        assert {"email", "password", "supabase_access_token"} <= set(login_schema["properties"])
+
         p = client.post(
             "/api/v1/precheck",
             headers=h_abrar,
